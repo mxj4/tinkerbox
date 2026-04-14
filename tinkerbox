@@ -320,33 +320,38 @@ function create \
     echo \$ podman $podman_args
     set -l container_id (podman $podman_args); or exit $status
 
-    set -l zoneinfo
-    if [ -L /etc/localtime ]
-        set zoneinfo (readlink /etc/localtime)
+    if is_devenv_container $container_id
+        podman exec --user=(id -u) --workdir=/home/$USER $container_id devenv init
+        or exit $status
+    else
+        set -l zoneinfo
+        if [ -L /etc/localtime ]
+            set zoneinfo (readlink /etc/localtime)
+        end
+
+        podman exec --user=0 $container_id mkdir -p /usr/local/{bin,sbin}; or exit $status
+        set -l tmpfile (mktemp)
+        chmod a+rx $tmpfile
+
+        echo $BOOTSTRAP_SCRIPT \
+            | string replace -a '%UID%' (id -u) \
+            | string replace -a '%USER%' $USER \
+            | string replace -a '%ZONEINFO%' "$zoneinfo" >$tmpfile
+        for cmd in $bootstrap_commands
+            echo $cmd >>$tmpfile
+        end
+        podman cp $tmpfile $container_id:/usr/local/sbin/tinkerbox-bootstrap
+
+        echo $ENTRYPOINT_SCRIPT | string replace -a '%USER%' $USER >$tmpfile
+        podman cp $tmpfile $container_id:/usr/local/sbin/tinkerbox-entrypoint
+
+        echo $LOGIN_SCRIPT | string replace -a '%USER%' $USER >$tmpfile
+        podman cp $tmpfile $container_id:/usr/local/bin/tinkerbox-login
+
+        rm $tmpfile
+
+        podman exec --user=0 $container_id sh /usr/local/sbin/tinkerbox-bootstrap
     end
-
-    podman exec --user=0 $container_id mkdir -p /usr/local/{bin,sbin}; or exit $status
-    set -l tmpfile (mktemp)
-    chmod a+rx $tmpfile
-
-    echo $BOOTSTRAP_SCRIPT \
-        | string replace -a '%UID%' (id -u) \
-        | string replace -a '%USER%' $USER \
-        | string replace -a '%ZONEINFO%' "$zoneinfo" >$tmpfile
-    for cmd in $bootstrap_commands
-        echo $cmd >>$tmpfile
-    end
-    podman cp $tmpfile $container_id:/usr/local/sbin/tinkerbox-bootstrap
-
-    echo $ENTRYPOINT_SCRIPT | string replace -a '%USER%' $USER >$tmpfile
-    podman cp $tmpfile $container_id:/usr/local/sbin/tinkerbox-entrypoint
-
-    echo $LOGIN_SCRIPT | string replace -a '%USER%' $USER >$tmpfile
-    podman cp $tmpfile $container_id:/usr/local/bin/tinkerbox-login
-
-    rm $tmpfile
-
-    podman exec --user=0 $container_id sh /usr/local/sbin/tinkerbox-bootstrap
 
     if set -q _flag_enter
         enter $box_name
@@ -357,6 +362,12 @@ function create \
         echo "Enter with:"
         echo "	$CMD_NAME enter $box_name"
     end
+end
+
+function is_devenv_container
+    set -l container $argv[1]
+    podman container inspect --format='{{range .Config.Env}}{{println .}}{{end}}' $container \
+        | string match -rq '^DEVENV_CONTAINER='
 end
 
 function enter \
@@ -440,8 +451,13 @@ function enter \
         set --append podman_args --user=(id -u)
     end
 
+    set -l exec_command sh /usr/local/bin/tinkerbox-login
+    if not set --query _flag_root; and is_devenv_container $container
+        set exec_command devenv shell
+    end
+
     set --append podman_args $container
-    set --append podman_args sh /usr/local/bin/tinkerbox-login
+    set --append podman_args $exec_command
 
     echo \$ podman $podman_args
     podman $podman_args

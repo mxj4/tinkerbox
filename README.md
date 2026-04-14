@@ -37,6 +37,15 @@ You can set your preferred shell by `sudo usermod --shell /path/to/shell $USER`.
 
 If you would like to set environment variables the `$HOME/.profile` should do the trick.
 
+
+## devenv containers
+
+Tinkerbox auto-detects containers managed with `devenv-container` when `DEVENV_CONTAINER`
+is present in the container environment.
+
+Tinkerbox will run `devenv init` during creation and `devenv shell` when entering that container.
+Other containers keep the existing behavior.
+
 ## Running daemons
 
 Tinkerbox container runs `$HOME/init` for the root and your user.
@@ -67,4 +76,3 @@ Edit `/usr/local/sbin/tinkerbox-entrypoit` if you want to change initialization 
  * Ubuntu
         
 Other images may work but not tested.
-
